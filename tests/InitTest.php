@@ -43,7 +43,7 @@ class InitTest extends TestCase
         $this->assertInstanceOf(BrefSubscriber::class, $this->subscribers()[0]);
     }
 
-    public function testListsThePackageWithTheSdkOfTheEvents(): void
+    public function testReportsTheSdkOfTheEvents(): void
     {
         $transport = new CapturingTransport();
         SentrySdk::init()->bindClient(ClientBuilder::create([
@@ -58,8 +58,8 @@ class InitTest extends TestCase
         }
 
         $sdk = $transport->errors()[0]->getSdkPayload();
-        // The SDK of the framework, e.g. `sentry.php.laravel`
-        $this->assertSame('sentry.php', $sdk['name']);
+        $this->assertSame('sentry.php.bref', $sdk['name']);
+        $this->assertSame(Version::SDK_VERSION, $sdk['version']);
         $this->assertSame([
             ['name' => 'composer:sentry/sentry', 'version' => Client::SDK_VERSION],
             ['name' => 'composer:sentry/sentry-bref', 'version' => Version::SDK_VERSION],
