@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Sentry\Bref;
 
 use Bref\Context\Context;
-use Composer\InstalledVersions;
 use Sentry\Event;
 use Sentry\State\Scope;
 
@@ -39,7 +38,6 @@ class LambdaContext
             // An exception thrown here would drop the event
             try {
                 self::setLambdaContexts($event, $context);
-                self::addSdkPackage($event);
             } catch (\Throwable $e) {
                 InternalErrors::log($e);
             }
@@ -82,24 +80,6 @@ class LambdaContext
     public static function end(): void
     {
         self::$invocation = null;
-    }
-
-    /**
-     * The SDK that sends the event is the one of the framework (e.g. `sentry.php.laravel`):
-     * this package is listed with it, so that its usage can be counted.
-     */
-    private static function addSdkPackage(Event $event): void
-    {
-        foreach ($event->getSdkPayload()['packages'] as $package) {
-            if ($package['name'] === 'composer:sentry/sentry-bref') {
-                return;
-            }
-        }
-
-        $event->appendSdkPackage([
-            'name' => 'composer:sentry/sentry-bref',
-            'version' => InstalledVersions::getPrettyVersion('sentry/sentry-bref') ?? 'unknown',
-        ]);
     }
 
     private static function setLambdaContexts(Event $event, Context $context): void
