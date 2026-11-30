@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Sentry\Bref\Test;
 
 use Bref\Context\Context;
+use Composer\InstalledVersions;
 use PHPUnit\Framework\TestCase;
 use Sentry\Bref\LambdaContext;
 use Sentry\Bref\Test\Support\CapturingTransport;
@@ -46,11 +47,26 @@ class LambdaContextTest extends TestCase
         $this->assertSame('fake-invoked-function-arn', $contexts['aws.lambda']['invoked_function_arn']);
     }
 
+    public function testListsThePackageWithTheSdkOfTheEvent(): void
+    {
+        $_SERVER['LAMBDA_INVOCATION_CONTEXT'] = json_encode(new Context('request-id', (time() + 60) * 1000, 'fake-invoked-function-arn', 'trace-id'));
+
+        LambdaContext::startFromEnvironment();
+        captureMessage('Error in a PHP-FPM request');
+
+        $sdk = $this->transport->errors()[0]->getSdkPayload();
+        // The SDK of the framework, e.g. `sentry.php.laravel`
+        $this->assertSame('sentry.php', $sdk['name']);
+        $this->assertSame(['composer:sentry/sentry', 'composer:sentry/sentry-bref'], array_column($sdk['packages'], 'name'));
+        $this->assertSame(InstalledVersions::getPrettyVersion('sentry/sentry-bref'), $sdk['packages'][1]['version']);
+    }
+
     public function testDoesNothingOutsideAnInvocation(): void
     {
         LambdaContext::startFromEnvironment();
         captureMessage('Error');
 
         $this->assertArrayNotHasKey('aws.lambda', $this->transport->errors()[0]->getContexts());
+        $this->assertSame(['composer:sentry/sentry'], array_column($this->transport->errors()[0]->getSdkPayload()['packages'], 'name'));
     }
 }
