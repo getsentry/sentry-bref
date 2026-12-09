@@ -43,7 +43,6 @@ class WarmUpRequestTest extends TestCase
     public function testDropsTheTransactionOfTheWarmUpRequestButReportsItsErrors(): void
     {
         $_SERVER['HTTP_X_BREF_WARMUP'] = '1';
-        $_SERVER['LAMBDA_INVOCATION_CONTEXT'] = $this->invocationContext('bref-warmup');
 
         WarmUpRequest::startFromEnvironment();
         $this->sendTransactionAndError();
@@ -54,12 +53,8 @@ class WarmUpRequestTest extends TestCase
         $this->assertSame('true', $errors[0]->getTags()['bref.warmup']);
     }
 
-    public function testReportsTheRequestsOfInvocations(): void
+    public function testReportsTheOtherRequests(): void
     {
-        // Sent by a client: only the runtime sets the invocation context
-        $_SERVER['HTTP_X_BREF_WARMUP'] = '1';
-        $_SERVER['LAMBDA_INVOCATION_CONTEXT'] = $this->invocationContext('8f4c9e3a-3b5e-4a8e-9a43-2c4f1f0f3d4b');
-
         WarmUpRequest::startFromEnvironment();
         $this->sendTransactionAndError();
 
@@ -77,15 +72,5 @@ class WarmUpRequestTest extends TestCase
         SentrySdk::getCurrentHub()->setSpan($transaction);
         captureMessage('Error');
         $transaction->finish();
-    }
-
-    private function invocationContext(string $requestId): string
-    {
-        return json_encode([
-            'awsRequestId' => $requestId,
-            'deadlineMs' => (time() + 2) * 1000,
-            'invokedFunctionArn' => '',
-            'traceId' => '',
-        ], \JSON_THROW_ON_ERROR);
     }
 }

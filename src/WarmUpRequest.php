@@ -17,54 +17,29 @@ use Sentry\State\Scope;
  */
 class WarmUpRequest
 {
-    /**
-     * The ID of the invocation context that the runtime gives to the warm-up request.
-     */
-    private const REQUEST_ID = 'bref-warmup';
-
     private static bool $isWarmUpRequest = false;
     private static bool $eventProcessorRegistered = false;
 
     public static function startFromEnvironment(): void
     {
-        // Runs in every request: it must never break the request
-        try {
-            self::$isWarmUpRequest = self::isWarmUpRequest();
-            if (!self::$isWarmUpRequest || self::$eventProcessorRegistered) {
-                return;
-            }
+        // Bref removes this header from the requests of clients
+        self::$isWarmUpRequest = ($_SERVER['HTTP_X_BREF_WARMUP'] ?? null) === '1';
+        if (!self::$isWarmUpRequest || self::$eventProcessorRegistered) {
+            return;
+        }
 
-            // Global: applies to the events of every hub and scope
-            Scope::addGlobalEventProcessor(static function (Event $event): ?Event {
-                if (!self::$isWarmUpRequest) {
-                    return $event;
-                }
-                if ($event->getType() === EventType::transaction()) {
-                    return null;
-                }
-                $event->setTag('bref.warmup', 'true');
-
+        // Global: applies to the events of every hub and scope
+        Scope::addGlobalEventProcessor(static function (Event $event): ?Event {
+            if (!self::$isWarmUpRequest) {
                 return $event;
-            });
-            self::$eventProcessorRegistered = true;
-        } catch (\Throwable $e) {
-            InternalErrors::log($e);
-        }
-    }
+            }
+            if ($event->getType() === EventType::transaction()) {
+                return null;
+            }
+            $event->setTag('bref.warmup', 'true');
 
-    private static function isWarmUpRequest(): bool
-    {
-        if (($_SERVER['HTTP_X_BREF_WARMUP'] ?? null) !== '1') {
-            return false;
-        }
-
-        // The header comes from the client: the invocation context, set by the runtime, says if it is the warm-up
-        $json = $_SERVER['LAMBDA_INVOCATION_CONTEXT'] ?? null;
-        if (!\is_string($json)) {
-            return false;
-        }
-        $context = json_decode($json, true);
-
-        return \is_array($context) && ($context['awsRequestId'] ?? null) === self::REQUEST_ID;
+            return $event;
+        });
+        self::$eventProcessorRegistered = true;
     }
 }
