@@ -33,6 +33,7 @@ class WarmUpRequest
             if (!self::$isWarmUpRequest) {
                 return $event;
             }
+            // Not a request of a user: its duration is in the `bref.warmup` span of the first invocation instead
             if ($event->getType() === EventType::transaction()) {
                 return null;
             }
