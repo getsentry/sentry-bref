@@ -7,6 +7,7 @@ use Sentry\Bref\Bref\BrefSubscriber;
 use Sentry\Bref\InternalErrors;
 use Sentry\Bref\LambdaContext;
 use Sentry\Bref\Version;
+use Sentry\Bref\WarmUpRequest;
 use Sentry\Event;
 use Sentry\State\Scope;
 
@@ -18,6 +19,7 @@ if (isset($_SERVER['BREF_RUNTIME']) || isset($_SERVER['RUNTIME_CLASS']) || geten
 
 // PHP-FPM requests and the commands of the console runtime, which run inside one invocation
 LambdaContext::startFromEnvironment();
+WarmUpRequest::startFromEnvironment();
 
 // The events are sent by the client of the framework's SDK (e.g. `sentry.php.laravel`): they are reported as
 // sent by this SDK, which is also listed in the packages

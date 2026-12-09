@@ -116,6 +116,11 @@ class BrefSubscriber extends BrefEventSubscriber
                 if ($this->startUpStart !== null && $this->startUpEnd !== null) {
                     BrefSpans::storeSpan('bref.startup', 'Bref startup', $this->startUpStart, $this->startUpEnd);
                 }
+                // With `BREF_WARMUP_URI`, the PHP-FPM runtime requests that page between the startup and the end of the cold start
+                $warmUpUri = getenv('BREF_WARMUP_URI');
+                if ($handler instanceof FpmHandler && $warmUpUri && $this->startUpEnd !== null) {
+                    BrefSpans::storeSpan('bref.warmup', 'Bref warm-up GET ' . $warmUpUri, $this->startUpEnd, ColdStartTracker::getColdStartEndedTime());
+                }
             }
 
             // Also for PHP-FPM: Bref errors (e.g. timeouts) are reported from this process

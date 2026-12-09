@@ -18,6 +18,7 @@ use PHPUnit\Framework\TestCase;
 use Psr\Container\ContainerInterface;
 use Psr\Log\LogLevel;
 use Sentry\Bref\Bref\BrefSubscriber;
+use Sentry\Bref\BrefSpans;
 use Sentry\Bref\InternalErrors;
 use Sentry\Bref\Laravel\LaravelBridge;
 use Sentry\Bref\Test\Support\CapturingTransport;
@@ -29,12 +30,14 @@ use Sentry\State\HubInterface;
 use Sentry\State\Scope;
 use Sentry\Tracing\Span;
 use Sentry\Tracing\SpanStatus;
+use Sentry\Tracing\TransactionContext;
 use Sentry\Tracing\TransactionSource;
 
 use function Sentry\addBreadcrumb;
 use function Sentry\captureMessage;
 use function Sentry\configureScope;
 use function Sentry\logger;
+use function Sentry\startTransaction;
 
 class BrefSubscriberTest extends TestCase
 {
@@ -280,6 +283,41 @@ class BrefSubscriberTest extends TestCase
         $this->assertSame(ColdStartTracker::getColdStartBeginningTime(), $spans['lambda.cold-start']->getStartTimestamp());
         // The transaction starts with the cold start
         $this->assertSame(ColdStartTracker::getColdStartBeginningTime(), $transaction->getStartTimestamp());
+    }
+
+    public function testAddsTheWarmUpRequestToTheColdStartOfPhpFpm(): void
+    {
+        putenv('BREF_WARMUP_URI=/login');
+        try {
+            $this->resetColdStartTracker();
+            ColdStartTracker::init();
+            $subscriber = new BrefSubscriber();
+            $subscriber->beforeStartup();
+            $subscriber->afterStartup();
+            // The PHP-FPM runtime sends the warm-up request here
+            usleep(10_000);
+            ColdStartTracker::coldStartFinished();
+            ColdStartTracker::invocationStarted();
+            $handler = new FpmHandler('index.php');
+
+            $subscriber->beforeInvoke($handler, $this->createHttpEvent(), Context::fake());
+            $subscriber->afterInvoke($handler, $this->createHttpEvent(), Context::fake(), null);
+        } finally {
+            putenv('BREF_WARMUP_URI');
+        }
+
+        // The framework's transaction in the PHP-FPM worker adds the spans
+        $transaction = startTransaction(new TransactionContext());
+        BrefSpans::loadBrefSpans($transaction);
+        $transaction->finish();
+        $spans = [];
+        foreach ($this->singleTransaction()->getSpans() as $span) {
+            $spans[$span->getOp() ?? ''] = $span;
+        }
+        $this->assertSame(['lambda.cold-start', 'bref.startup', 'bref.warmup'], array_keys($spans));
+        $this->assertSame('Bref warm-up GET /login', $spans['bref.warmup']->getDescription());
+        $this->assertSame($spans['bref.startup']->getEndTimestamp(), $spans['bref.warmup']->getStartTimestamp());
+        $this->assertSame(ColdStartTracker::getColdStartEndedTime(), $spans['bref.warmup']->getEndTimestamp());
     }
 
     public function testLeavesProactiveInitializationsOutOfTheInvocation(): void
