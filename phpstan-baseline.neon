@@ -7,24 +7,6 @@ parameters:
 			path: src/AwsSdk/AwsSdkTracer.php
 
 		-
-			message: '#^Cannot access offset ''effectiveUri'' on mixed\.$#'
-			identifier: offsetAccess.nonOffsetAccessible
-			count: 1
-			path: src/AwsSdk/AwsSdkTracer.php
-
-		-
-			message: '#^Cannot access offset ''headers'' on mixed\.$#'
-			identifier: offsetAccess.nonOffsetAccessible
-			count: 1
-			path: src/AwsSdk/AwsSdkTracer.php
-
-		-
-			message: '#^Cannot access offset ''statusCode'' on mixed\.$#'
-			identifier: offsetAccess.nonOffsetAccessible
-			count: 1
-			path: src/AwsSdk/AwsSdkTracer.php
-
-		-
 			message: '#^Cannot access offset ''x\-amz\-id\-2'' on mixed\.$#'
 			identifier: offsetAccess.nonOffsetAccessible
 			count: 1
