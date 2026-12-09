@@ -44,6 +44,33 @@ jobs:
             -   name: PHPUnit
                 run: vendor/bin/phpunit
 
+    # Bref v4 requires PHP 8.3+
+    tests-bref-v4:
+        name: Tests - PHP ${{ matrix.php }} Bref v4
+        runs-on: ubuntu-latest
+        timeout-minutes: 15
+        strategy:
+            matrix:
+                php: [ '8.3', '8.5' ]
+        steps:
+            -   uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+            -   name: Setup PHP
+                uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+                with:
+                    php-version: ${{ matrix.php }}
+                    tools: composer:v2
+                    coverage: none
+            # Bref 4.0 is in beta: remove the stability settings once it is stable
+            -   name: Install PHP dependencies with Bref v4
+                run: |
+                    composer config minimum-stability beta
+                    composer config prefer-stable true
+                    composer require --no-update bref/bref:^4.0
+                    composer require --dev --no-update bref/laravel-bridge:^4.0
+                    composer update --prefer-dist --no-interaction --no-progress
+            -   name: PHPUnit
+                run: vendor/bin/phpunit
+
     # Laravel and Symfony are optional: the core (Bref events, AWS SDK, PSR-15) must work without them
     tests-without-frameworks:
         name: Tests - PHP 8.5 without frameworks
