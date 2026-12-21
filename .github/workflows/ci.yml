@@ -86,7 +86,7 @@ jobs:
                     coverage: none
             -   name: Install PHP dependencies without Laravel and Symfony
                 run: |
-                    composer remove --dev --no-update laravel/framework bref/laravel-bridge sentry/sentry-laravel symfony/dependency-injection symfony/event-dispatcher symfony/http-kernel
+                    composer remove --dev --no-update laravel/framework bref/laravel-bridge sentry/sentry-laravel symfony/config symfony/dependency-injection symfony/event-dispatcher symfony/http-kernel
                     composer update --prefer-dist --no-interaction --no-progress
             -   name: PHPUnit
                 run: vendor/bin/phpunit --exclude-group laravel,symfony
