@@ -7,7 +7,6 @@ namespace Sentry\Bref\Laravel\Queue;
 use Illuminate\Queue\Connectors\SqsConnector;
 use Illuminate\Queue\SqsQueue;
 use Sentry\Bref\AwsSdk\AwsSdkTracer;
-use Sentry\Bref\InternalErrors;
 
 /**
  * Laravel's own SQS connector, with the client of the queue traced: the jobs it sends, and the
@@ -23,12 +22,8 @@ class TracedSqsConnector extends SqsConnector
     public function connect(array $config)
     {
         $queue = parent::connect($config);
-        try {
-            if ($queue instanceof SqsQueue) {
-                AwsSdkTracer::trace($queue->getSqs());
-            }
-        } catch (\Throwable $e) {
-            InternalErrors::log($e);
+        if ($queue instanceof SqsQueue) {
+            AwsSdkTracer::trace($queue->getSqs());
         }
 
         return $queue;

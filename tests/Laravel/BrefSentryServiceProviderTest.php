@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+// @php-cs-fixer-ignore static_lambda Laravel binds the closures of custom drivers
+
 namespace Sentry\Bref\Test\Laravel;
 
 use Aws\MockHandler;
@@ -9,12 +11,17 @@ use Aws\Result;
 use Illuminate\Config\Repository;
 use Illuminate\Container\Container;
 use Illuminate\Contracts\Filesystem\Factory as FilesystemFactory;
+use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Contracts\Queue\Factory as QueueFactory;
 use Illuminate\Contracts\Queue\Job;
 use Illuminate\Filesystem\AwsS3V3Adapter;
+use Illuminate\Filesystem\FilesystemManager;
 use Illuminate\Filesystem\FilesystemServiceProvider;
 use Illuminate\Foundation\Application;
+use Illuminate\Queue\Connectors\NullConnector;
 use Illuminate\Queue\Events\JobProcessing;
+use Illuminate\Queue\NullQueue;
+use Illuminate\Queue\QueueManager;
 use Illuminate\Queue\QueueServiceProvider;
 use Illuminate\Support\Facades\Facade;
 use PHPUnit\Framework\TestCase;
@@ -175,6 +182,27 @@ class BrefSentryServiceProviderTest extends TestCase
         $disk->temporaryUrl('file.txt', now()->addMinutes(10));
 
         $this->assertSame([], $this->spanDescriptions($transaction));
+    }
+
+    public function testTheApplicationCanReplaceTheDrivers(): void
+    {
+        $app = new Application();
+        Facade::setFacadeApplication($app);
+        $app->instance('config', new Repository([
+            'queue' => ['connections' => ['sqs' => ['driver' => 'sqs']]],
+            'filesystems' => ['disks' => ['s3' => ['driver' => 's3']]],
+        ]));
+        $app->register(FilesystemServiceProvider::class);
+        $app->register(QueueServiceProvider::class);
+        $app->register(BrefSentryServiceProvider::class);
+        // e.g. in the `register()` method of the application's service provider, before the providers boot
+        $disk = $this->createMock(Filesystem::class);
+        $app->make(QueueManager::class)->addConnector('sqs', static fn () => new NullConnector());
+        $app->make(FilesystemManager::class)->extend('s3', fn () => $disk);
+        $app->boot();
+
+        $this->assertInstanceOf(NullQueue::class, $app->make(QueueFactory::class)->connection('sqs'));
+        $this->assertSame($disk, $app->make(FilesystemFactory::class)->disk('s3'));
     }
 
     /**
