@@ -306,6 +306,9 @@ class BrefSubscriberTest extends TestCase
         $this->assertGreaterThanOrEqual($invocationStart, $transaction->getStartTimestamp());
     }
 
+    /**
+     * @group laravel
+     */
     public function testLetsSentryLaravelTraceQueueJobs(): void
     {
         $subscriber = $this->createWarmSubscriber();
