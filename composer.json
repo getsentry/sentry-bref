@@ -37,27 +37,27 @@
     },
     "require": {
         "php": "^8.2",
-        "bref/bref": "^3.0.13",
-        "bref/logger": "^1 | ^2",
+        "bref/bref": "^3.0.13 | ^4.0",
+        "bref/logger": "^1 | ^2 | ^3",
         "psr/http-server-middleware": "^1.0",
         "sentry/sentry": "^4.33"
     },
     "require-dev": {
         "aws/aws-sdk-php": "^3",
-        "bref/laravel-bridge": "^3",
+        "bref/laravel-bridge": "^3 | ^4",
         "friendsofphp/php-cs-fixer": "^3.95",
         "laravel/framework": "^12 | ^13",
         "phpstan/phpstan": "^2",
         "phpunit/phpunit": "^9",
         "sentry/sentry-laravel": "^4.28",
-        "symfony/dependency-injection": "^6.4 | ^7 | ^8",
-        "symfony/event-dispatcher": "^6.4 | ^7 | ^8",
-        "symfony/http-kernel": "^6.4 | ^7 | ^8"
+        "symfony/dependency-injection": "^5.4 | ^6.4 | ^7 | ^8",
+        "symfony/event-dispatcher": "^5.4 | ^6.4 | ^7 | ^8",
+        "symfony/http-kernel": "^5.4 | ^6.4 | ^7 | ^8"
     },
     "conflict": {
         "laravel/framework": "<12",
-        "symfony/http-foundation": "<6.4",
-        "symfony/http-kernel": "<6.4"
+        "symfony/http-foundation": "<5.4",
+        "symfony/http-kernel": "<5.4"
     },
     "suggest": {
         "sentry/sentry-laravel": "For Laravel applications: Lambda contexts and cold starts in Laravel's transactions",

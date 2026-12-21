@@ -71,15 +71,45 @@ abstract class AwsSdkTracer
                     InternalErrors::log($e);
                 }
 
-                /** @var PromiseInterface $promise */
-                $promise = $handler($command, $request);
-
-                $promise->then(static function ($result) use ($call, $span) {
+                $recordFailure = static function ($reason) use ($call, $span): void {
                     try {
                         // Finish the span first so that its duration only covers the AWS call
                         $span?->finish();
+                        $isAwsException = $reason instanceof AwsException;
+                        self::recordResponse(
+                            $call,
+                            $span,
+                            $isAwsException ? $reason->getRequest()?->getUri() : null,
+                            $isAwsException ? $reason->getStatusCode() : null,
+                            $isAwsException ? $reason->getAwsRequestId() : null,
+                            $isAwsException ? ($reason->getResponse()?->getHeaderLine('x-amz-id-2') ?: null) : null,
+                            true,
+                        );
+                    } catch (\Throwable $e) {
+                        InternalErrors::log($e);
+                    }
+                };
+
+                try {
+                    /** @var PromiseInterface $promise */
+                    $promise = $handler($command, $request);
+                } catch (\Throwable $e) {
+                    $recordFailure($e);
+                    throw $e;
+                }
+
+                $promise->then(static function ($result) use ($call, $span) {
+                    try {
                         // The SDK copies the response status code and headers (lowercased) into `@metadata`
                         $metadata = $result instanceof ResultInterface ? ($result['@metadata'] ?? []) : [];
+                        // Presigned URLs (e.g. `temporaryUrl()` of Laravel's S3 disks) run the command through the
+                        // handlers without sending it: there is no response. The span is left unfinished, so that
+                        // Sentry drops it, and no breadcrumb is recorded
+                        if ($result instanceof ResultInterface && !(\is_array($metadata) && isset($metadata['statusCode']))) {
+                            return $result;
+                        }
+                        // Finish the span first so that its duration only covers the AWS call
+                        $span?->finish();
                         $headers = $metadata['headers'] ?? [];
                         self::recordResponse(
                             $call,
@@ -100,23 +130,8 @@ abstract class AwsSdkTracer
                     }
 
                     return $result;
-                }, static function ($reason) use ($call, $span): void {
-                    try {
-                        // Finish the span first so that its duration only covers the AWS call
-                        $span?->finish();
-                        $isAwsException = $reason instanceof AwsException;
-                        self::recordResponse(
-                            $call,
-                            $span,
-                            $isAwsException ? $reason->getRequest()?->getUri() : null,
-                            $isAwsException ? $reason->getStatusCode() : null,
-                            $isAwsException ? $reason->getAwsRequestId() : null,
-                            $isAwsException ? ($reason->getResponse()?->getHeaderLine('x-amz-id-2') ?: null) : null,
-                            true,
-                        );
-                    } catch (\Throwable $e) {
-                        InternalErrors::log($e);
-                    }
+                }, static function ($reason) use ($recordFailure): void {
+                    $recordFailure($reason);
                     throw $reason;
                 });
 
