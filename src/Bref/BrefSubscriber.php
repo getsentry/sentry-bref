@@ -53,8 +53,8 @@ class BrefSubscriber extends BrefEventSubscriber
     {
         try {
             // On a cold start, the startup is reported with the first invocation (see `beforeInvoke()`)
-            // The PHP process also restarts between invocations (`BREF_LOOP_MAX`): that happens after
-            // the previous invocation, outside of any invocation's duration, so it is not reported
+            // The PHP process also restarts after invocations (`BREF_LOOP_MAX`). That is not reported: the
+            // transaction of the invocation is already sent, it would need a separate transaction
             if (ColdStartTracker::currentInvocationIsColdStart()) {
                 $this->startUpEnd = microtime(true);
             }
