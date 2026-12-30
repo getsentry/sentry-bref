@@ -21,7 +21,8 @@ class SentryApm
      */
     public function handle(Request $request, \Closure $next): Response
     {
-        // Without sentry-laravel, Bref creates the transaction and already loads its spans
+        // The transaction is created by sentry-laravel. Without it, `BrefSubscriber` creates the transaction
+        // (except with PHP-FPM) and loads the spans
         if (class_exists(\Sentry\Laravel\Integration::class)) {
             $transaction = CurrentScope::getTransaction();
 

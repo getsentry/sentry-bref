@@ -12,6 +12,7 @@ parameters:
         -
             identifiers:
                 - class.notFound
+                - method.notFound
                 - staticMethod.notFound
                 - function.impossibleType
                 - function.alreadyNarrowedType

@@ -11,6 +11,7 @@ use Sentry\DataCollection\HttpUrlCollector;
 use Sentry\SentrySdk;
 use Sentry\State\HubInterface;
 use Sentry\State\Scope;
+use Sentry\Tracing\PropagationContext;
 use Sentry\Tracing\Span;
 use Sentry\Tracing\Transaction;
 
@@ -67,7 +68,11 @@ final class CurrentScope
     {
         if (self::isV5()) {
             // A new isolation scope starts empty: the current one holds what the application set when booting
-            SentrySdk::startContext(clone SentrySdk::getIsolationScope());
+            $scope = clone SentrySdk::getIsolationScope();
+            // Without this, all the invocations would be part of the same trace
+            $scope->setSpan(null);
+            $scope->setPropagationContext(PropagationContext::fromDefaults());
+            SentrySdk::startContext($scope);
 
             return;
         }
@@ -92,7 +97,8 @@ final class CurrentScope
     }
 
     /**
-     * Applies to the events of every scope (and hub with sentry/sentry 4).
+     * Applies to the events of every scope (and hub with sentry/sentry 4). With sentry/sentry 5, only errors
+     * and transactions have event processors: not logs, metrics and check-ins.
      *
      * @param callable(\Sentry\Event): ?\Sentry\Event $eventProcessor
      */

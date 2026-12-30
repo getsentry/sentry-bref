@@ -18,6 +18,7 @@ use PHPUnit\Framework\TestCase;
 use Psr\Container\ContainerInterface;
 use Psr\Log\LogLevel;
 use Sentry\Bref\Bref\BrefSubscriber;
+use Sentry\Bref\CurrentScope;
 use Sentry\Bref\InternalErrors;
 use Sentry\Bref\Laravel\LaravelBridge;
 use Sentry\Bref\Symfony\SymfonyBridge;
@@ -215,6 +216,38 @@ class BrefSubscriberTest extends TestCase
         $this->assertSame(['app' => 'my-app'], $error->getTags());
         $this->assertNull($error->getUser());
         $this->assertSame([], $error->getBreadcrumbs());
+    }
+
+    public function testSendsTheTransactionWhenTheFrameworkEndsTheRuntimeContext(): void
+    {
+        $subscriber = $this->createWarmSubscriber();
+        $handler = $this->createHandler();
+
+        $subscriber->beforeInvoke($handler, [], Context::fake());
+        // Like sentry-symfony after each request
+        SentrySdk::endContext();
+        $subscriber->afterInvoke($handler, [], Context::fake(), 'result');
+
+        $transaction = $this->singleTransaction();
+        $this->assertSame('ok', $transaction->getContexts()['trace']['status']);
+        $this->assertSame('fake-aws-request-id', $transaction->getContexts()['aws.lambda']['aws_request_id']);
+    }
+
+    public function testInvocationsDoNotShareATrace(): void
+    {
+        if (!TestSdk::isV5()) {
+            $this->markTestSkipped('With sentry/sentry 4, the scope of the invocation continues the trace of the hub');
+        }
+        $traceIds = [];
+        foreach ([1, 2] as $i) {
+            // Before a transaction starts, e.g. the one of sentry-laravel for queue jobs
+            CurrentScope::startContext();
+            captureMessage("Invocation $i");
+            CurrentScope::endContext();
+            $traceIds[] = $this->transport->errors()[$i - 1]->getContexts()['trace']['trace_id'];
+        }
+
+        $this->assertNotSame($traceIds[0], $traceIds[1]);
     }
 
     public function testEventsSentThroughTheHubOfTheApplicationArePartOfTheInvocation(): void

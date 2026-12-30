@@ -133,7 +133,7 @@ class BrefSubscriber extends BrefEventSubscriber
             $status = $error !== null ? SpanStatus::internalError() : SpanStatus::ok();
             $this->currentInvokeSpan->setStatus($status);
             // The transaction too: that is where Sentry looks for failed invocations
-            CurrentScope::getTransaction()?->setStatus($status);
+            $this->currentInvokeSpan->getTransaction()?->setStatus($status);
 
             $this->stopTransaction($this->currentInvokeSpan);
             $this->currentInvokeSpan = null;
@@ -244,7 +244,9 @@ class BrefSubscriber extends BrefEventSubscriber
 
     protected function stopTransaction(Span $handleSpan): void
     {
-        $transaction = CurrentScope::getTransaction();
+        // Not the transaction of the current scope: the framework may have changed the scope
+        // (e.g. Symfony ends the runtime context after a request)
+        $transaction = $handleSpan->getTransaction();
 
         $handleSpan->finish();
 
