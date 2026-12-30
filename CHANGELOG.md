@@ -1,4 +1,26 @@
 # Changelog
+## 1.1.0
+
+- Bump actions/create-github-app-token from 3.4.0 to 3.5.0 by @dependabot in [#43](https://github.com/getsentry/sentry-bref/pull/43)
+- Bump getsentry/craft from 3.21.0 to 3.23.0 by @dependabot in [#42](https://github.com/getsentry/sentry-bref/pull/42)
+- Trace Laravel's SQS queues and S3 disk clients automatically by @mnapoli in [#31](https://github.com/getsentry/sentry-bref/pull/31)
+- Stop reporting the restarts of the PHP process as transactions by @mnapoli in [#41](https://github.com/getsentry/sentry-bref/pull/41)
+- Fix reporting errors in Symfony event handlers by @mnapoli in [#24](https://github.com/getsentry/sentry-bref/pull/24)
+- Bump shivammathur/setup-php from 2.40.0 to 2.41.0 by @dependabot in [#40](https://github.com/getsentry/sentry-bref/pull/40)
+- Bump getsentry/craft from 3.17.0 to 3.21.0 by @dependabot in [#39](https://github.com/getsentry/sentry-bref/pull/39)
+- Bump getsentry/craft from 3.15.0 to 3.17.0 by @dependabot in [#38](https://github.com/getsentry/sentry-bref/pull/38)
+- Support Bref v4 by @mnapoli in [#35](https://github.com/getsentry/sentry-bref/pull/35)
+- Fix PHPStan: remove baseline entries that no longer match by @mnapoli in [#36](https://github.com/getsentry/sentry-bref/pull/36)
+- Bump getsentry/craft from 3.14.1 to 3.15.0 by @dependabot in [#34](https://github.com/getsentry/sentry-bref/pull/34)
+- Report Bref as the SDK of the events by @mnapoli in [#33](https://github.com/getsentry/sentry-bref/pull/33)
+- Bump getsentry/craft from 3.13.0 to 3.14.1 by @dependabot in [#32](https://github.com/getsentry/sentry-bref/pull/32)
+- Ignore presigned requests in the AWS SDK tracing by @mnapoli in [#30](https://github.com/getsentry/sentry-bref/pull/30)
+- Report the errors that fail the invocation as unhandled by @mnapoli in [#29](https://github.com/getsentry/sentry-bref/pull/29)
+- Finish AWS SDK spans on synchronous failures by @pcbeingused33 in [#28](https://github.com/getsentry/sentry-bref/pull/28)
+- Bump getsentry/craft from 3.12.0 to 3.13.0 by @dependabot in [#27](https://github.com/getsentry/sentry-bref/pull/27)
+- Bump actions/create-github-app-token from 3.3.0 to 3.4.0 by @dependabot in [#26](https://github.com/getsentry/sentry-bref/pull/26)
+- Support Symfony 5.4 by @mnapoli in [#25](https://github.com/getsentry/sentry-bref/pull/25)
+
 ## 1.0.0
 
 ### Documentation 📚
