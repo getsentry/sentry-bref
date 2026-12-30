@@ -8,10 +8,12 @@ use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
 use Sentry\Bref\InternalErrors;
 use Sentry\Bref\Symfony\BrefSentryBundle;
-use Sentry\ClientBuilder;
-use Sentry\SentrySdk;
-use Sentry\State\HubInterface;
+use Sentry\Bref\Symfony\SymfonyBridge;
+use Sentry\Bref\Test\Support\TestKernel;
+use Sentry\Bref\Test\Support\TestSdk;
 use Symfony\Component\DependencyInjection\Container;
+use Symfony\Component\DependencyInjection\ContainerInterface;
+use Symfony\Component\Filesystem\Filesystem;
 
 /**
  * @group symfony
@@ -20,31 +22,47 @@ class BrefSentryBundleTest extends TestCase
 {
     protected function setUp(): void
     {
-        SentrySdk::init();
+        TestSdk::init();
         putenv('AWS_LAMBDA_RUNTIME_API=127.0.0.1:9001');
     }
 
     protected function tearDown(): void
     {
-        SentrySdk::init();
+        TestSdk::init();
         InternalErrors::setLogger(null);
         putenv('AWS_LAMBDA_RUNTIME_API');
     }
 
+    /**
+     * @group sentry-symfony
+     */
     public function testBindsTheClientOfTheSentryBundleWhenSymfonyBoots(): void
     {
-        $this->bootBundle($this->createContainerWithHub());
+        $this->bootSymfony();
 
-        $this->assertNotNull(SentrySdk::getCurrentHub()->getClient());
+        $this->assertSame('https://public@example.com/1', (string) TestSdk::getClient()?->getOptions()->getDsn());
     }
 
-    public function testDoesNotCreateTheHubOutsideOfLambda(): void
+    /**
+     * @group sentry-symfony
+     */
+    public function testBrefCanGetTheSentryServiceFromTheContainer(): void
+    {
+        $container = $this->bootSymfony();
+
+        $this->assertTrue($container->has(SymfonyBridge::sentryServiceId()));
+    }
+
+    /**
+     * @group sentry-symfony
+     */
+    public function testDoesNotBindTheClientOutsideOfLambda(): void
     {
         putenv('AWS_LAMBDA_RUNTIME_API');
 
-        $this->bootBundle($this->createContainerWithHub());
+        $this->bootSymfony();
 
-        $this->assertNull(SentrySdk::getCurrentHub()->getClient());
+        $this->assertNull(TestSdk::getClient());
     }
 
     public function testBootsWithoutTheSentryBundle(): void
@@ -55,10 +73,10 @@ class BrefSentryBundleTest extends TestCase
 
         $this->bootBundle(new Container());
 
-        $this->assertNull(SentrySdk::getCurrentHub()->getClient());
+        $this->assertNull(TestSdk::getClient());
     }
 
-    public function testAFailureToCreateTheHubDoesNotBreakTheApplication(): void
+    public function testAFailureToCreateTheClientDoesNotBreakTheApplication(): void
     {
         $container = $this->createMock(Container::class);
         $container->method('has')->willReturn(true);
@@ -71,19 +89,18 @@ class BrefSentryBundleTest extends TestCase
     }
 
     /**
-     * Like sentry-symfony: the client is only bound to the SDK when the hub service is created.
+     * A Symfony application with sentry-symfony.
      */
-    private function createContainerWithHub(): Container
+    private function bootSymfony(): ContainerInterface
     {
-        $container = $this->createMock(Container::class);
-        $container->method('has')->with(HubInterface::class)->willReturn(true);
-        $container->method('get')->with(HubInterface::class)->willReturnCallback(static function () {
-            SentrySdk::getCurrentHub()->bindClient(ClientBuilder::create()->getClient());
+        $kernel = new TestKernel();
+        try {
+            $kernel->boot();
 
-            return SentrySdk::getCurrentHub();
-        });
-
-        return $container;
+            return $kernel->getContainer();
+        } finally {
+            (new Filesystem())->remove($kernel->getProjectDir());
+        }
     }
 
     private function bootBundle(Container $container): void

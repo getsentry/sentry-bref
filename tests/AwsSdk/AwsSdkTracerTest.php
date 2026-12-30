@@ -66,6 +66,8 @@ class AwsSdkTracerTest extends TestCase
             'http.request.method' => 'POST',
             'server.address' => 'sqs.eu-west-1.amazonaws.com',
             'url.domain' => 'sqs.eu-west-1.amazonaws.com',
+            // Collected by default since sentry/sentry 5
+            ...(TestSdk::isV5() ? ['url.full' => 'https://sqs.eu-west-1.amazonaws.com/'] : []),
             'http.response.status_code' => 200,
             'aws.request_id' => 'f5c1b5c0-request-id',
         ], $spans[0]->getData());

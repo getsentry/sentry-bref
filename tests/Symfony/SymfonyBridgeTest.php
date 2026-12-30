@@ -10,7 +10,6 @@ use Psr\Container\ContainerInterface;
 use Psr\Log\LoggerInterface;
 use Sentry\Bref\InternalErrors;
 use Sentry\Bref\Symfony\SymfonyBridge;
-use Sentry\State\HubInterface;
 
 class SymfonyBridgeTest extends TestCase
 {
@@ -19,20 +18,20 @@ class SymfonyBridgeTest extends TestCase
         Bref::reset();
     }
 
-    public function testGetsTheHubFromTheContainerOfBref(): void
+    public function testGetsTheSentryServiceFromTheContainerOfBref(): void
     {
         $container = $this->createMock(ContainerInterface::class);
-        $container->method('has')->with(HubInterface::class)->willReturn(true);
-        $container->expects($this->once())->method('get')->with(HubInterface::class);
+        $container->method('has')->with(SymfonyBridge::sentryServiceId())->willReturn(true);
+        $container->expects($this->once())->method('get')->with(SymfonyBridge::sentryServiceId());
         Bref::setContainer(static fn () => $container);
 
         SymfonyBridge::bootSymfony();
     }
 
-    public function testDoesNothingWhenTheContainerHasNoHub(): void
+    public function testDoesNothingWhenTheContainerHasNoSentryService(): void
     {
         $container = $this->createMock(ContainerInterface::class);
-        $container->method('has')->with(HubInterface::class)->willReturn(false);
+        $container->method('has')->with(SymfonyBridge::sentryServiceId())->willReturn(false);
         $container->expects($this->never())->method('get');
         Bref::setContainer(static fn () => $container);
 

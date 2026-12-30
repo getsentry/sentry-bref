@@ -11,6 +11,7 @@ parameters:
         # so the code for the other version calls methods that do not exist
         -
             identifiers:
+                - class.notFound
                 - staticMethod.notFound
                 - function.impossibleType
                 - function.alreadyNarrowedType

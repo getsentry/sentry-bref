@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace Sentry\Bref;
 
-use Sentry\Options;
+use Psr\Http\Message\UriInterface;
+use Sentry\DataCollection\DataCollectionPolicy;
+use Sentry\DataCollection\HttpMessageType;
+use Sentry\DataCollection\HttpUrlCollector;
 use Sentry\SentrySdk;
 use Sentry\State\HubInterface;
 use Sentry\State\Scope;
@@ -12,7 +15,8 @@ use Sentry\Tracing\Span;
 use Sentry\Tracing\Transaction;
 
 /**
- * The current span and runtime context, with sentry/sentry 4 (hub) and 5 (isolation scope).
+ * What differs between sentry/sentry 4 (hub) and 5 (isolation scope): the current span, the runtime
+ * context, and the data collection options of the current client.
  *
  * @internal
  */
@@ -42,9 +46,18 @@ final class CurrentScope
         return self::isV5() ? SentrySdk::getIsolationScope()->getTransaction() : SentrySdk::getCurrentHub()->getTransaction();
     }
 
-    public static function getOptions(): ?Options
+    /**
+     * The URL of an outgoing request, `null` if the `data_collection` option does not allow collecting it.
+     */
+    public static function collectUrl(UriInterface|string $url): ?string
     {
-        return self::isV5() ? SentrySdk::getClient()->getOptions() : SentrySdk::getCurrentHub()->getClient()?->getOptions();
+        if (self::isV5()) {
+            return HttpUrlCollector::collect(SentrySdk::getClient()->getOptions(), $url);
+        }
+
+        $policy = DataCollectionPolicy::fromOptions(SentrySdk::getCurrentHub()->getClient()?->getOptions());
+
+        return HttpUrlCollector::collect($policy, HttpMessageType::outgoingRequest(), $url);
     }
 
     /**

@@ -6,7 +6,7 @@ namespace Sentry\Bref\Test\Symfony\DependencyInjection;
 
 use PHPUnit\Framework\TestCase;
 use Sentry\Bref\Symfony\DependencyInjection\PublicHubPass;
-use Sentry\State\HubInterface;
+use Sentry\Bref\Symfony\SymfonyBridge;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 
 /**
@@ -17,11 +17,11 @@ class PublicHubPassTest extends TestCase
     public function testMakesTheHubOfTheSentryBundlePublic(): void
     {
         $container = new ContainerBuilder();
-        $container->register(HubInterface::class)->setPublic(false);
+        $container->register(SymfonyBridge::sentryServiceId())->setPublic(false);
 
         (new PublicHubPass())->process($container);
 
-        $this->assertTrue($container->getDefinition(HubInterface::class)->isPublic());
+        $this->assertTrue($container->getDefinition(SymfonyBridge::sentryServiceId())->isPublic());
     }
 
     public function testDoesNothingWithoutTheSentryBundle(): void
@@ -30,6 +30,6 @@ class PublicHubPassTest extends TestCase
 
         (new PublicHubPass())->process($container);
 
-        $this->assertFalse($container->has(HubInterface::class));
+        $this->assertFalse($container->has(SymfonyBridge::sentryServiceId()));
     }
 }

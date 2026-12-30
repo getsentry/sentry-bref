@@ -8,10 +8,10 @@ use Bref\Bref;
 use PHPUnit\Framework\TestCase;
 use Sentry\Bref\Bref\BrefSubscriber;
 use Sentry\Bref\Test\Support\CapturingTransport;
+use Sentry\Bref\Test\Support\TestSdk;
 use Sentry\Bref\Version;
 use Sentry\Client;
 use Sentry\ClientBuilder;
-use Sentry\SentrySdk;
 
 use function Sentry\captureMessage;
 
@@ -46,7 +46,7 @@ class InitTest extends TestCase
     public function testReportsTheSdkOfTheEvents(): void
     {
         $transport = new CapturingTransport();
-        SentrySdk::init()->bindClient(ClientBuilder::create([
+        TestSdk::init(ClientBuilder::create([
             'dsn' => 'https://public@example.com/1',
             'default_integrations' => false,
         ])->setTransport($transport)->getClient());
@@ -54,7 +54,7 @@ class InitTest extends TestCase
         try {
             captureMessage('Error');
         } finally {
-            SentrySdk::init();
+            TestSdk::init();
         }
 
         $sdk = $transport->errors()[0]->getSdkPayload();
