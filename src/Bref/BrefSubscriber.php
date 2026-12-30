@@ -15,6 +15,7 @@ use Bref\Runtime\ColdStartTracker;
 use Illuminate\Container\Container;
 use Psr\Http\Server\RequestHandlerInterface;
 use Sentry\Bref\BrefSpans;
+use Sentry\Bref\CurrentScope;
 use Sentry\Bref\InternalErrors;
 use Sentry\Bref\LambdaContext;
 use Sentry\Bref\Laravel\LaravelBridge;
@@ -22,8 +23,6 @@ use Sentry\Bref\Symfony\SymfonyBridge;
 use Sentry\Event;
 use Sentry\EventHint;
 use Sentry\ExceptionMechanism;
-use Sentry\SentrySdk;
-use Sentry\State\HubInterface;
 use Sentry\Tracing\Span;
 use Sentry\Tracing\SpanContext;
 use Sentry\Tracing\SpanStatus;
@@ -42,7 +41,7 @@ class BrefSubscriber extends BrefEventSubscriber
     private ?float $startUpStart = null;
     private ?float $startUpEnd = null;
     private ?Span $currentInvokeSpan = null;
-    private ?HubInterface $invocationHub = null;
+    private bool $invocationContextStarted = false;
 
     public function beforeStartup(): void
     {
@@ -134,7 +133,7 @@ class BrefSubscriber extends BrefEventSubscriber
             $status = $error !== null ? SpanStatus::internalError() : SpanStatus::ok();
             $this->currentInvokeSpan->setStatus($status);
             // The transaction too: that is where Sentry looks for failed invocations
-            SentrySdk::getCurrentHub()->getTransaction()?->setStatus($status);
+            $this->currentInvokeSpan->getTransaction()?->setStatus($status);
 
             $this->stopTransaction($this->currentInvokeSpan);
             $this->currentInvokeSpan = null;
@@ -152,27 +151,21 @@ class BrefSubscriber extends BrefEventSubscriber
      */
     private function startInvocationContext(): void
     {
-        // The same hub, not a new one: the hub is often kept since the application booted
-        // (Laravel's container, Monolog handlers…), the events it sends must be part of the invocation
-        $hub = SentrySdk::getCurrentHub();
-        SentrySdk::startContext($hub);
-        $hub->pushScope();
-        $this->invocationHub = $hub;
+        CurrentScope::startContext();
+        $this->invocationContextStarted = true;
     }
 
     private function endInvocationContext(): void
     {
-        $hub = $this->invocationHub;
-        if ($hub === null) {
+        if (!$this->invocationContextStarted) {
             return;
         }
-        $this->invocationHub = null;
+        $this->invocationContextStarted = false;
 
         try {
-            $hub->popScope();
             // Sends the logs and metrics buffered during the invocation:
             // Lambda can freeze or stop the environment once the invocation ends
-            SentrySdk::endContext();
+            CurrentScope::endContext();
         } catch (\Throwable $e) {
             InternalErrors::log($e);
         }
@@ -216,15 +209,14 @@ class BrefSubscriber extends BrefEventSubscriber
         $transaction = startTransaction($transactionContext);
         BrefSpans::loadBrefSpans($transaction);
 
-        $hub = SentrySdk::getCurrentHub();
-        $hub->setSpan($transaction);
+        CurrentScope::setSpan($transaction);
 
         $spanContext = new SpanContext();
         $spanContext->setOp('function');
         $spanContext->setOrigin('auto.function.aws_lambda');
         $spanContext->setDescription(\is_object($handler) ? $handler::class : 'handler');
         $handleSpan = $transaction->startChild($spanContext);
-        $hub->setSpan($handleSpan);
+        CurrentScope::setSpan($handleSpan);
 
         // TODO look at distributed traces
 
@@ -252,13 +244,14 @@ class BrefSubscriber extends BrefEventSubscriber
 
     protected function stopTransaction(Span $handleSpan): void
     {
-        $hub = SentrySdk::getCurrentHub();
-        $transaction = $hub->getTransaction();
+        // Not the transaction of the current scope: the framework may have changed the scope
+        // (e.g. Symfony ends the runtime context after a request)
+        $transaction = $handleSpan->getTransaction();
 
         $handleSpan->finish();
 
-        $hub->setSpan($transaction);
-        $hub->getTransaction()?->finish();
+        CurrentScope::setSpan($transaction);
+        $transaction?->finish();
     }
 
     private function reportError(\Throwable $error, mixed $event): void

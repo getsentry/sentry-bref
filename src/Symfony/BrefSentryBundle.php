@@ -7,7 +7,6 @@ namespace Sentry\Bref\Symfony;
 use Sentry\Bref\InternalErrors;
 use Sentry\Bref\Symfony\DependencyInjection\BrefSentryExtension;
 use Sentry\Bref\Symfony\DependencyInjection\PublicHubPass;
-use Sentry\State\HubInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Extension\ExtensionInterface;
 use Symfony\Component\HttpKernel\Bundle\Bundle;
@@ -22,9 +21,9 @@ class BrefSentryBundle extends Bundle
     }
 
     /**
-     * sentry-symfony only gives its client to the SDK when the hub service is created. Its listeners
-     * create it for requests and commands, but nothing does for event handlers: their errors and
-     * transactions would not be sent.
+     * sentry-symfony only gives its client to the SDK when its main service is created (see
+     * `SymfonyBridge::sentryServiceId()`). Its listeners create it for requests and commands, but
+     * nothing does for event handlers: their errors and transactions would not be sent.
      */
     public function boot(): void
     {
@@ -34,8 +33,9 @@ class BrefSentryBundle extends Bundle
         }
 
         try {
-            if ($this->container?->has(HubInterface::class)) {
-                $this->container->get(HubInterface::class);
+            $serviceId = SymfonyBridge::sentryServiceId();
+            if ($this->container?->has($serviceId)) {
+                $this->container->get($serviceId);
             }
         } catch (\Throwable $e) {
             InternalErrors::log($e);

@@ -16,9 +16,9 @@ use Illuminate\Queue\QueueManager;
 use Illuminate\Support\ServiceProvider;
 use Sentry\Bref\AwsSdk\AwsSdkTracer;
 use Sentry\Bref\BrefSpans;
+use Sentry\Bref\CurrentScope;
 use Sentry\Bref\Laravel\Middleware\SentryApm;
 use Sentry\Bref\Laravel\Queue\TracedSqsConnector;
-use Sentry\SentrySdk;
 
 class BrefSentryServiceProvider extends ServiceProvider
 {
@@ -36,7 +36,7 @@ class BrefSentryServiceProvider extends ServiceProvider
         // which creates the job's transaction
         $this->app->booted(function () {
             $this->app['events']->listen(JobProcessing::class, static function (): void {
-                $transaction = SentrySdk::getCurrentHub()->getTransaction();
+                $transaction = CurrentScope::getTransaction();
                 if ($transaction) {
                     // e.g. the cold start, when the job is the first one processed by the Lambda instance
                     BrefSpans::loadBrefSpans($transaction);

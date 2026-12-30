@@ -18,14 +18,17 @@ use PHPUnit\Framework\TestCase;
 use Psr\Container\ContainerInterface;
 use Psr\Log\LogLevel;
 use Sentry\Bref\Bref\BrefSubscriber;
+use Sentry\Bref\CurrentScope;
 use Sentry\Bref\InternalErrors;
 use Sentry\Bref\Laravel\LaravelBridge;
+use Sentry\Bref\Symfony\SymfonyBridge;
 use Sentry\Bref\Test\Support\CapturingTransport;
+use Sentry\Bref\Test\Support\TestSdk;
 use Sentry\ClientBuilder;
+use Sentry\ClientInterface;
 use Sentry\Event;
 use Sentry\EventType;
 use Sentry\SentrySdk;
-use Sentry\State\HubInterface;
 use Sentry\State\Scope;
 use Sentry\Tracing\Span;
 use Sentry\Tracing\SpanStatus;
@@ -33,7 +36,6 @@ use Sentry\Tracing\TransactionSource;
 
 use function Sentry\addBreadcrumb;
 use function Sentry\captureMessage;
-use function Sentry\configureScope;
 use function Sentry\logger;
 
 class BrefSubscriberTest extends TestCase
@@ -62,7 +64,7 @@ class BrefSubscriberTest extends TestCase
         $_SERVER['AWS_LAMBDA_INITIALIZATION_TYPE'] = 'on-demand';
 
         $this->transport = new CapturingTransport();
-        SentrySdk::init()->bindClient(ClientBuilder::create([
+        TestSdk::init(ClientBuilder::create([
             'dsn' => 'https://public@example.com/1',
             'traces_sample_rate' => 1.0,
             'default_integrations' => false,
@@ -76,7 +78,7 @@ class BrefSubscriberTest extends TestCase
         }
         $_SERVER = $this->server;
         $this->deleteFiles();
-        SentrySdk::init();
+        TestSdk::init();
         Bref::reset();
     }
 
@@ -149,18 +151,17 @@ class BrefSubscriberTest extends TestCase
     {
         $subscriber = $this->createWarmSubscriber();
         $handler = $this->createHandler();
-        $hub = SentrySdk::getCurrentHub();
         $firstInvocation = new Context('request-1', (time() + 60) * 1000, 'fake-invoked-function-arn', 'trace-id');
         $secondInvocation = new Context('request-2', (time() + 60) * 1000, 'fake-invoked-function-arn', 'trace-id');
 
         $subscriber->beforeInvoke($handler, [], $firstInvocation);
         // sentry-laravel keeps the scope of a failed job until the next job starts
-        $hub->pushScope();
+        TestSdk::pushScope();
         $subscriber->afterInvoke($handler, [], $firstInvocation, null, new \RuntimeException('Job failed'));
 
         $subscriber->beforeInvoke($handler, [], $secondInvocation);
-        $hub->popScope();
-        $hub->pushScope();
+        TestSdk::popScope();
+        TestSdk::pushScope();
         captureMessage('Second job');
         $subscriber->afterInvoke($handler, [], $secondInvocation, 'result');
 
@@ -198,12 +199,12 @@ class BrefSubscriberTest extends TestCase
     public function testIsolatesTheScopeOfEachInvocation(): void
     {
         // Set when the application boots
-        configureScope(static fn (Scope $scope) => $scope->setTag('app', 'my-app'));
+        TestSdk::configureScope(static fn (Scope $scope) => $scope->setTag('app', 'my-app'));
         $subscriber = $this->createWarmSubscriber();
         $handler = $this->createHandler();
 
         $subscriber->beforeInvoke($handler, [], Context::fake());
-        configureScope(static fn (Scope $scope) => $scope->setTag('order', '1')->setUser(['id' => 'user-1']));
+        TestSdk::configureScope(static fn (Scope $scope) => $scope->setTag('order', '1')->setUser(['id' => 'user-1']));
         addBreadcrumb('test', 'First invocation');
         $subscriber->afterInvoke($handler, [], Context::fake(), 'result');
 
@@ -217,8 +218,43 @@ class BrefSubscriberTest extends TestCase
         $this->assertSame([], $error->getBreadcrumbs());
     }
 
+    public function testSendsTheTransactionWhenTheFrameworkEndsTheRuntimeContext(): void
+    {
+        $subscriber = $this->createWarmSubscriber();
+        $handler = $this->createHandler();
+
+        $subscriber->beforeInvoke($handler, [], Context::fake());
+        // Like sentry-symfony after each request
+        SentrySdk::endContext();
+        $subscriber->afterInvoke($handler, [], Context::fake(), 'result');
+
+        $transaction = $this->singleTransaction();
+        $this->assertSame('ok', $transaction->getContexts()['trace']['status']);
+        $this->assertSame('fake-aws-request-id', $transaction->getContexts()['aws.lambda']['aws_request_id']);
+    }
+
+    public function testInvocationsDoNotShareATrace(): void
+    {
+        if (!TestSdk::isV5()) {
+            $this->markTestSkipped('With sentry/sentry 4, the scope of the invocation continues the trace of the hub');
+        }
+        $traceIds = [];
+        foreach ([1, 2] as $i) {
+            // Before a transaction starts, e.g. the one of sentry-laravel for queue jobs
+            CurrentScope::startContext();
+            captureMessage("Invocation $i");
+            CurrentScope::endContext();
+            $traceIds[] = $this->transport->errors()[$i - 1]->getContexts()['trace']['trace_id'];
+        }
+
+        $this->assertNotSame($traceIds[0], $traceIds[1]);
+    }
+
     public function testEventsSentThroughTheHubOfTheApplicationArePartOfTheInvocation(): void
     {
+        if (TestSdk::isV5()) {
+            $this->markTestSkipped('There is no hub with sentry/sentry 5');
+        }
         // e.g. Laravel's container, or a Monolog handler created when the application boots
         $applicationHub = SentrySdk::getCurrentHub();
         $subscriber = $this->createWarmSubscriber();
@@ -235,7 +271,7 @@ class BrefSubscriberTest extends TestCase
 
     public function testSendsTheLogsAtTheEndOfTheInvocation(): void
     {
-        SentrySdk::getCurrentHub()->bindClient(ClientBuilder::create([
+        TestSdk::init(ClientBuilder::create([
             'dsn' => 'https://public@example.com/1',
             'default_integrations' => false,
             'enable_logs' => true,
@@ -402,15 +438,15 @@ class BrefSubscriberTest extends TestCase
             $this->markTestSkipped('The client comes from Laravel when Laravel is installed');
         }
 
-        // What Symfony does: the client is only bound when getting the hub from the container
+        // What Symfony does: the client is only bound when getting the Sentry service from the container
         $client = ClientBuilder::create(['dsn' => 'https://public@example.com/1'])->setTransport($this->transport)->getClient();
-        SentrySdk::init();
+        TestSdk::init();
         $container = $this->createMock(ContainerInterface::class);
-        $container->method('has')->with(HubInterface::class)->willReturn(true);
+        $container->method('has')->with(SymfonyBridge::sentryServiceId())->willReturn(true);
         $container->method('get')->willReturnCallback(static function () use ($client) {
-            SentrySdk::getCurrentHub()->bindClient($client);
+            TestSdk::init($client);
 
-            return SentrySdk::getCurrentHub();
+            return new \stdClass();
         });
         Bref::setContainer(static fn () => $container);
         $subscriber = $this->createWarmSubscriber();
@@ -426,9 +462,9 @@ class BrefSubscriberTest extends TestCase
 
     public function testAFailureBeforeTheInvocationDoesNotFailTheInvocation(): void
     {
-        $hub = $this->createMock(HubInterface::class);
-        $hub->method('startTransaction')->willThrowException(new \RuntimeException('Sentry is broken'));
-        SentrySdk::setCurrentHub($hub);
+        $client = $this->createMock(ClientInterface::class);
+        $client->method('getOptions')->willThrowException(new \RuntimeException('Sentry is broken'));
+        TestSdk::init($client);
         $subscriber = $this->createWarmSubscriber();
         $handler = $this->createHandler();
 

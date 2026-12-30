@@ -26,8 +26,9 @@ use Illuminate\Queue\QueueServiceProvider;
 use Illuminate\Support\Facades\Facade;
 use PHPUnit\Framework\TestCase;
 use Sentry\Bref\BrefSpans;
+use Sentry\Bref\CurrentScope;
 use Sentry\Bref\Laravel\BrefSentryServiceProvider;
-use Sentry\SentrySdk;
+use Sentry\Bref\Test\Support\TestSdk;
 use Sentry\Tracing\Span;
 use Sentry\Tracing\Transaction;
 use Sentry\Tracing\TransactionContext;
@@ -54,7 +55,7 @@ class BrefSentryServiceProviderTest extends TestCase
         Container::setInstance(null);
         Facade::clearResolvedInstances();
         Facade::setFacadeApplication(null);
-        SentrySdk::init();
+        TestSdk::init();
     }
 
     public function testAddsBrefSpansToTheTransactionOfTheJob(): void
@@ -67,7 +68,8 @@ class BrefSentryServiceProviderTest extends TestCase
         // sentry-laravel started the job's transaction
         $transaction = new Transaction(new TransactionContext());
         $transaction->initSpanRecorder();
-        SentrySdk::init()->setSpan($transaction);
+        TestSdk::init();
+        CurrentScope::setSpan($transaction);
         BrefSpans::storeSpan('lambda.cold-start', 'Lambda cold start', microtime(true) - 1, microtime(true));
 
         $app['events']->dispatch(new JobProcessing('sqs', $this->createMock(Job::class)));
@@ -229,7 +231,8 @@ class BrefSentryServiceProviderTest extends TestCase
     {
         $transaction = new Transaction(new TransactionContext());
         $transaction->initSpanRecorder();
-        SentrySdk::init()->setSpan($transaction);
+        TestSdk::init();
+        CurrentScope::setSpan($transaction);
 
         return $transaction;
     }
