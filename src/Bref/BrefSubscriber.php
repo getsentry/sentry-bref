@@ -19,9 +19,10 @@ use Sentry\Bref\CurrentScope;
 use Sentry\Bref\InternalErrors;
 use Sentry\Bref\LambdaContext;
 use Sentry\Bref\Laravel\LaravelBridge;
-use Sentry\Bref\StartupTracking;
+use Sentry\Bref\Symfony\SymfonyBridge;
 use Sentry\Event;
 use Sentry\EventHint;
+use Sentry\ExceptionMechanism;
 use Sentry\Tracing\Span;
 use Sentry\Tracing\SpanContext;
 use Sentry\Tracing\SpanStatus;
@@ -51,48 +52,10 @@ class BrefSubscriber extends BrefEventSubscriber
     {
         try {
             // On a cold start, the startup is reported with the first invocation (see `beforeInvoke()`)
-            // On warm invocations the startup only happens when Bref's bootstrap process reboots, i.e.
-            // after the response was sent. So that span/time does not count in the transaction because
-            // it's not part of the client response time/experience.
+            // The PHP process also restarts after invocations (`BREF_LOOP_MAX`). That is not reported: the
+            // transaction of the invocation is already sent, it would need a separate transaction
             if (ColdStartTracker::currentInvocationIsColdStart()) {
                 $this->startUpEnd = microtime(true);
-            } else {
-                // We're reporting a new transaction as a child of the previous one
-                $context = StartupTracking::createChildTransaction();
-                if ($context && $context->getParentSampled()) {
-                    $functionName = $_SERVER['AWS_LAMBDA_FUNCTION_NAME'] ?? '';
-
-                    $context->setName('bref.startup');
-                    $context->setOp('function.aws');
-                    $context->setOrigin('auto.function.aws_lambda');
-                    $context->setSource(TransactionSource::task());
-                    $context->setStartTimestamp($this->startUpStart);
-                    $context->setDescription('Bref and the entire PHP process restarted at the end of the previous invocation, this is by design. This happened outside of the previous invocation duration/HTTP response time (if it was an HTTP request), this is why it is tracked as a child Sentry transaction. Check out the Sentry trace to see the previous invocation. You can disable that behavior via BREF_LOOP_MAX: https://bref.sh/docs/environment/performances#bref-for-event-driven-functions');
-                    $context->setData([
-                        'faas.name' => $functionName,
-                        'cloud.provider' => 'aws',
-                        'cloud.platform' => 'aws_lambda',
-                        'cloud.region' => $_SERVER['AWS_REGION'] ?? '',
-                    ]);
-                    $context->setTags([
-                        'cloud.region' => $_SERVER['AWS_REGION'] ?? '',
-                        'faas.name' => $functionName,
-                    ]);
-
-                    $transaction = startTransaction($context);
-                    CurrentScope::setSpan($transaction);
-                    $spanContext = new SpanContext();
-                    $spanContext->setOp('bref.startup');
-                    $spanContext->setStartTimestamp($this->startUpStart);
-                    $startupSpan = $transaction->startChild($spanContext);
-                    CurrentScope::setSpan($startupSpan);
-                    $startupSpan->finish();
-                    CurrentScope::setSpan($transaction);
-                    $transaction->setStatus(SpanStatus::ok());
-                    $transaction->finish();
-
-                    StartupTracking::clear();
-                }
             }
         } catch (\Throwable $e) {
             InternalErrors::log($e);
@@ -159,7 +122,7 @@ class BrefSubscriber extends BrefEventSubscriber
             }
 
             if ($error !== null) {
-                captureException($error);
+                captureException($error, self::unhandledErrorHint($error));
             }
 
             // No transaction to finish: the framework created it, or `beforeInvoke()` failed
@@ -222,7 +185,7 @@ class BrefSubscriber extends BrefEventSubscriber
         $transactionContext->setOp('function.aws');
         $transactionContext->setOrigin('auto.function.aws_lambda');
         $transactionContext->setSource(TransactionSource::component());
-        // See https://getsentry.github.io/sentry-conventions/attributes/
+        // See https://conventions.sentry.dev/attributes/
         $transactionContext->setData(array_filter([
             'faas.invocation_id' => $context->getAwsRequestId(),
             'faas.name' => $functionName,
@@ -283,8 +246,6 @@ class BrefSubscriber extends BrefEventSubscriber
     {
         $transaction = CurrentScope::getTransaction();
 
-        StartupTracking::storeReferenceToCurrentTransaction();
-
         $handleSpan->finish();
 
         CurrentScope::setSpan($transaction);
@@ -298,12 +259,11 @@ class BrefSubscriber extends BrefEventSubscriber
         $laravel = null;
         if (LaravelBridge::isInstalled()) {
             $laravel = LaravelBridge::bootLaravel();
+        } else {
+            SymfonyBridge::bootSymfony();
         }
 
-        $hint = new EventHint();
-        if ($hint->exception === null) {
-            $hint->exception = $error;
-        }
+        $hint = self::unhandledErrorHint($error);
 
         $sentryEvent = Event::createEvent();
 
@@ -322,5 +282,16 @@ class BrefSubscriber extends BrefEventSubscriber
         captureEvent($sentryEvent, $hint);
 
         $laravel?->terminate();
+    }
+
+    /**
+     * The error failed the invocation: like the uncaught exceptions reported by the Sentry SDK.
+     */
+    private static function unhandledErrorHint(\Throwable $error): EventHint
+    {
+        return EventHint::fromArray([
+            'exception' => $error,
+            'mechanism' => new ExceptionMechanism(ExceptionMechanism::TYPE_GENERIC, false, ['code' => $error->getCode()]),
+        ]);
     }
 }

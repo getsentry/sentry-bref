@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Sentry\Bref\Test\Bref;
 
+use Bref\Bref;
 use Bref\Context\Context;
 use Bref\Event\Handler;
 use Bref\FpmRuntime\FpmHandler;
@@ -14,9 +15,11 @@ use Bref\Runtime\ColdStartTracker;
 use Illuminate\Config\Repository;
 use Illuminate\Container\Container;
 use PHPUnit\Framework\TestCase;
+use Psr\Container\ContainerInterface;
 use Psr\Log\LogLevel;
 use Sentry\Bref\Bref\BrefSubscriber;
 use Sentry\Bref\InternalErrors;
+use Sentry\Bref\Laravel\LaravelBridge;
 use Sentry\Bref\Test\Support\CapturingTransport;
 use Sentry\Bref\Test\Support\TestSdk;
 use Sentry\ClientBuilder;
@@ -24,6 +27,7 @@ use Sentry\ClientInterface;
 use Sentry\Event;
 use Sentry\EventType;
 use Sentry\SentrySdk;
+use Sentry\State\HubInterface;
 use Sentry\State\Scope;
 use Sentry\Tracing\Span;
 use Sentry\Tracing\SpanStatus;
@@ -40,7 +44,6 @@ class BrefSubscriberTest extends TestCase
         // Bref's cold start tracker
         '/tmp/.bref-cold-start',
         '/tmp/bref-sentry-spans.json',
-        '/tmp/bref-sentry-startup.txt',
     ];
 
     private CapturingTransport $transport;
@@ -76,6 +79,7 @@ class BrefSubscriberTest extends TestCase
         $_SERVER = $this->server;
         $this->deleteFiles();
         TestSdk::init();
+        Bref::reset();
     }
 
     public function testCreatesATransactionForEachInvocation(): void
@@ -186,6 +190,8 @@ class BrefSubscriberTest extends TestCase
         $errors = $this->transport->errors();
         $this->assertCount(1, $errors);
         $this->assertSame('Invocation failed', $errors[0]->getExceptions()[0]->getValue());
+        // The error failed the invocation: it is not handled by the application
+        $this->assertFalse($errors[0]->getExceptions()[0]->getMechanism()?->isHandled());
         $this->assertSame('fake-aws-request-id', $errors[0]->getContexts()['aws.lambda']['aws_request_id']);
         // The error is linked to the invocation's trace
         $transaction = $this->singleTransaction();
@@ -273,7 +279,7 @@ class BrefSubscriberTest extends TestCase
         $transaction = $this->singleTransaction();
         $spans = [];
         foreach ($transaction->getSpans() as $span) {
-            $spans[$span->getOp()] = $span;
+            $spans[$span->getOp() ?? ''] = $span;
         }
         $this->assertTrue($transaction->getContexts()['trace']['data']['faas.coldstart']);
         $this->assertArrayHasKey('lambda.cold-start', $spans);
@@ -306,28 +312,6 @@ class BrefSubscriberTest extends TestCase
         $this->assertNotContains('lambda.cold-start', $ops);
         $this->assertNotContains('bref.startup', $ops);
         $this->assertGreaterThanOrEqual($invocationStart, $transaction->getStartTimestamp());
-    }
-
-    public function testReportsWarmRestartsAsAChildTransaction(): void
-    {
-        $handler = $this->createHandler();
-        $first = $this->createWarmSubscriber();
-        $first->beforeInvoke($handler, [], Context::fake());
-        $first->afterInvoke($handler, [], Context::fake(), 'result');
-
-        // The PHP process restarts (BREF_LOOP_MAX=1)
-        $restarted = $this->createWarmSubscriber();
-        $restarted->beforeStartup();
-        $restarted->afterStartup();
-
-        $transactions = $this->transport->transactions();
-        $this->assertCount(2, $transactions);
-        $this->assertSame('bref.startup', $transactions[1]->getTransaction());
-        $this->assertSame('ok', $transactions[1]->getContexts()['trace']['status']);
-        $this->assertSame(
-            $transactions[0]->getContexts()['trace']['trace_id'],
-            $transactions[1]->getContexts()['trace']['trace_id'],
-        );
     }
 
     /**
@@ -410,6 +394,8 @@ class BrefSubscriberTest extends TestCase
         $errors = $this->transport->errors();
         $this->assertCount(1, $errors);
         $this->assertSame('The PHP script timed out', $errors[0]->getExceptions()[0]->getValue());
+        // The error failed the invocation: it is not handled by the application
+        $this->assertFalse($errors[0]->getExceptions()[0]->getMechanism()?->isHandled());
         $this->assertSame('fake-aws-request-id', $errors[0]->getContexts()['aws.lambda']['aws_request_id']);
         $this->assertSame([
             'url' => 'https://example.com/hello?foo=bar',
@@ -418,18 +404,32 @@ class BrefSubscriberTest extends TestCase
         ], $errors[0]->getRequest());
     }
 
-    public function testAFailureDuringStartupDoesNotBreakTheRuntime(): void
+    public function testReportsBrefErrorsOfFpmInvocationsWithTheClientOfTheContainer(): void
     {
-        // e.g. a file left corrupted by a previous process
-        file_put_contents('/tmp/bref-sentry-startup.txt', 'not JSON');
-        $subscriber = $this->createWarmSubscriber();
+        if (LaravelBridge::isInstalled()) {
+            $this->markTestSkipped('The client comes from Laravel when Laravel is installed');
+        }
 
-        $logs = $this->captureLogs(static function () use ($subscriber) {
-            $subscriber->beforeStartup();
-            $subscriber->afterStartup();
+        // What Symfony does: the client is only bound when getting the hub from the container
+        $client = ClientBuilder::create(['dsn' => 'https://public@example.com/1'])->setTransport($this->transport)->getClient();
+        SentrySdk::init();
+        $container = $this->createMock(ContainerInterface::class);
+        $container->method('has')->with(HubInterface::class)->willReturn(true);
+        $container->method('get')->willReturnCallback(static function () use ($client) {
+            SentrySdk::getCurrentHub()->bindClient($client);
+
+            return SentrySdk::getCurrentHub();
         });
+        Bref::setContainer(static fn () => $container);
+        $subscriber = $this->createWarmSubscriber();
+        $handler = new FpmHandler('index.php');
 
-        $this->assertStringContainsString('Sentry Bref integration error: Syntax error', $logs);
+        $subscriber->beforeInvoke($handler, $this->createHttpEvent(), Context::fake());
+        $subscriber->afterInvoke($handler, $this->createHttpEvent(), Context::fake(), null, new \RuntimeException('The PHP script timed out'));
+
+        $errors = $this->transport->errors();
+        $this->assertCount(1, $errors);
+        $this->assertSame('The PHP script timed out', $errors[0]->getExceptions()[0]->getValue());
     }
 
     public function testAFailureBeforeTheInvocationDoesNotFailTheInvocation(): void
